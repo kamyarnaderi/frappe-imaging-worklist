@@ -1,7 +1,7 @@
 import unittest
 from dataclasses import replace
 
-from imaging_worklist import Acquisition, WorklistError, reconcile
+from imaging_worklist import Acquisition, Evidence, WorklistError, reconcile
 from imaging_worklist.__main__ import demo, metadata
 
 
@@ -35,6 +35,20 @@ class WorklistTests(unittest.TestCase):
         ]:
             with self.subTest(values=values), self.assertRaises(WorklistError):
                 reconcile(self.order, self.source, replace(self.evidence, **values))
+
+    def test_second_series_in_same_study(self):
+        second = Acquisition.from_metadata(metadata() | {
+            "0020000E": {"vr": "UI", "Value": ["2.25.104"]},
+            "00080018": {"vr": "UI", "Value": ["2.25.105"]},
+        })
+        self.assertEqual(second.ticket, self.source.ticket)
+        self.assertEqual(second.source.study_uid, self.source.source.study_uid)
+        self.assertEqual(second.source.frame_count, self.source.source.frame_count)
+        self.assertEqual(reconcile(self.order, self.source, self.evidence), "Ready for review")
+        evidence = Evidence("2.25.104", "2.25.105", 12)
+        self.assertEqual(reconcile(self.order, second, evidence), "Ready for review")
+        with self.assertRaisesRegex(WorklistError, r"^Series mismatch\.$"):
+            reconcile(self.order, second, replace(evidence, series_uid=self.source.source.series_uid))
 
     def test_missing_frame_count_defaults_to_single(self):
         data = metadata()
